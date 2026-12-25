@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  body { margin:0; background:#000; color:#fff; font-family:sans-serif; overflow:hidden; text-align:center; user-select:none; }
+  [hidden] { display:none !important; }
+  video { position:fixed; inset:0; width:100%; height:100%; object-fit:cover; }
+  .page { position:fixed; inset:0; overflow:auto; display:flex; flex-direction:column; align-items:center; justify-content:safe center; gap:10px; padding:10px; box-sizing:border-box; background:radial-gradient(circle,#2b1400,#000 75%); }
+  .page button, .page input { font-size:18px; padding:10px 20px; border-radius:8px; border:2px solid #ff7a00; background:#111; color:#fff; text-align:center; }
+  .page button { font-weight:bold; }
+  h1 { font-family:'Black Ops One',Impact,sans-serif; font-size:46px; line-height:1; letter-spacing:4px; margin:0; background:linear-gradient(#ffe259,#ff7a00 55%,#ff2d2d); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 0 12px #ff7a00aa); }
+  .big { font-family:'Black Ops One',Impact,sans-serif; font-size:36px; }
+  #stats { position:fixed; top:0; width:100%; padding:6px 0; background:#000a; font-weight:bold; font-size:14px; }
+  #cross { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); font-size:60px; }
+  #sway { position:fixed; bottom:-24px; left:50%; width:min(100%,430px,52vh); aspect-ratio:300/306; transform:translateX(-50%); pointer-events:none; will-change:transform; }
+  #gun { position:absolute; inset:0; transform-origin:57% 90%; will-change:transform; }
+  #gun canvas { position:absolute; inset:0; width:100%; height:100%; will-change:transform; }
+  #flash { position:absolute; left:50%; top:13%; width:90px; height:90px; margin:-45px; opacity:0; background:radial-gradient(circle,#fff 0 12%,#ffd34d 30%,#ff7a00 55%,transparent 72%); clip-path:polygon(50% 0,60% 35%,95% 22%,70% 50%,90% 78%,58% 64%,50% 100%,40% 64%,10% 80%,30% 50%,5% 22%,40% 35%); }
+  #fbtn, #rbtn { position:fixed; transform:translate(-50%,-50%); border-radius:50%; border:3px solid #fff; background:#000a; color:#fff; font-weight:bold; font-size:16px; touch-action:none; }
+  #fbtn { background:#c00c; }
+  #pop { position:fixed; top:36%; width:100%; font-size:34px; font-weight:bold; color:#ff3; opacity:0; }
+  #board { position:fixed; top:66px; left:6px; text-align:left; font-size:12px; font-weight:bold; background:#000a; border-radius:8px; padding:4px 8px; pointer-events:none; }
+  #clockBox { position:fixed; bottom:8px; left:50%; transform:translateX(-50%); font-size:22px; font-weight:bold; background:#000c; border:2px solid #ff7a00; border-radius:8px; padding:2px 14px; white-space:nowrap; }
+  #blood { position:fixed; inset:0; opacity:0; pointer-events:none; will-change:opacity; }
+  #gearBtn { position:fixed; bottom:8px; left:8px; width:46px; height:46px; font-size:24px; border-radius:50%; border:2px solid #fff; background:#000c; color:#fff; }
+  #panel { z-index:5; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); width:240px; display:flex; flex-direction:column; gap:10px; padding:14px; background:#111e; border:2px solid #ff7a00; border-radius:12px; }
+  #panel input, #panel select { width:100%; }
+  #panel button, #doneBtn { padding:10px; font-weight:bold; border-radius:8px; border:2px solid #ff7a00; background:#222; color:#fff; }
+  #doneBtn { z-index:5; position:fixed; top:40%; left:50%; transform:translateX(-50%); }
+  #outBox { position:fixed; top:40%; width:100%; font-size:28px; font-weight:bold; color:#ff4040; text-shadow:0 0 6px #000; pointer-events:none; }
+</style>
+
+<video id="cam" autoplay playsinline muted></video>
+
+<div id="game" hidden>
+  <div id="sway"><div id="gun"><canvas id="gunArt" width="750" height="765"></canvas><canvas id="lhand" width="750" height="765"></canvas><div id="flash"></div></div></div>
+  <div id="blood"></div>
+  <div id="stats"></div>
+  <div id="board"></div>
+  <div id="clockBox"></div>
+  <div id="cross">+</div>
+  <div id="pop"></div>
+  <button id="fbtn">FIRE</button>
+  <button id="rbtn">RELOAD</button>
+  <div id="outBox" hidden></div>
+  <button id="gearBtn">⚙</button>
+  <button id="doneBtn" hidden>DONE</button>
+  <div id="panel" hidden>
+    <b>SETTINGS</b>
+    <label>Button size <input id="sizeSet" type="range" min="60" max="130"></label>
+    <label>Gyro strength <input id="swaySet" type="range" min="0" max="2" step="0.1"></label>
+    <label>Aim help <select id="aimSet"><option value="0">Small</option><option value="1">Medium</option><option value="2">Big</option></select></label>
+    <small id="speedBox"></small>
+    <button id="moveBtn">MOVE FIRE / RELOAD</button>
+    <button id="resetBtn">RESET</button>
+    <button id="closeBtn">CLOSE</button>
+  </div>
+</div>
+
+<div id="menu" class="page">
+  <h1>GABRIO<br>SHOTS</h1>
+  <input id="nick" maxlength="12" placeholder="Nickname">
+  <button id="playBtn">PLAY</button>
+</div>
+
+<div id="lobby" class="page" hidden>
+  <div class="big">LOBBY</div>
+  <div id="net">Connecting...</div>
+  <button id="createBtn">CREATE MATCH</button>
+  <div><input id="codeBox" size="6" maxlength="4" inputmode="numeric" placeholder="Code"> <button id="joinBtn">JOIN</button></div>
+  <div>Open matches:</div>
+  <div id="matches">Searching...</div>
+</div>
+
+<div id="room" class="page" hidden>
+  <div>Match code</div>
+  <div id="roomCode" class="big"></div>
+  <b id="yourColor"></b>
+  <div id="eyeState"></div>
+  <div id="playerList"></div>
+  <div>Stand together when the match starts</div>
+  <button id="startBtn">START MATCH</button>
+  <button onclick="window.location.reload()">LEAVE</button>
+</div>
+
+<div id="over" class="page" hidden>
+  <div id="result" class="big"></div>
+  <div id="standings"></div>
+  <button onclick="window.location.reload()">BACK TO MENU</button>
+</div>
+
+<script>
+const BROKER = "wss://broker.emqx.io:8084/mqtt", TOPIC = "gabrio-shots-ar7/v2/";
+const COLORS = [["PINK", "#ff3ea5"], ["GREEN", "#2ee66b"], ["BLUE", "#3b8cff"], ["YELLOW", "#ffe14d"]];
+const myId = Math.random().toString(36).slice(2, 8), found = {};
+let client, code = "", isHost = false, players = [], myName = "", playing = false, started = false;
+let center, me, audio, delay, timer, radius, hp, ammo, busy = false, gps = "Finding GPS...";
+let endAt, ticker, myTaken = {}, shotNo = 0, lastScream = 0;
+const seen = new Set();
+
+function page(el) {
+  for (const p of [menu, lobby, room, over, game]) p.hidden = p !== el;
+}
+
+// ---------- Menu and lobby ----------
+playBtn.onclick = () => {
+  myName = nick.value.trim() || "Player";
+  audio = new AudioContext();
+  loadDetector();
+  startSensors();
+  watchGyro();
+  page(lobby);
+  connect();
+};
+
+async function startSensors() {
+  navigator.geolocation.watchPosition(
+    p => { me = p.coords; if (playing) center ||= me; },
+    e => gps = "Location error: " + e.message,
+    { enableHighAccuracy: true });
+  try {
+    cam.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } } });
+  } catch (e) { alert("Camera error: " + e.message); }
+}
+
+function publish(topic, msg) { client.publish(TOPIC + topic, JSON.stringify(msg), { qos: 1 }); }
+function send(msg) { publish(code, msg); }
+
+function connect() {
+  if (!window.mqtt) { net.textContent = "Network library did not load. Check internet."; return; }
+  client = mqtt.connect(BROKER);
+  client.on("connect", () => {
+    net.textContent = "Online ✅";
+    client.subscribe(TOPIC + "lobby", { qos: 1 });
+    if (code) client.subscribe(TOPIC + code, { qos: 1 });
+  });
+  client.on("close", () => net.textContent = "Connecting...");
+  client.on("message", (topic, data) => {
+    let m;
+    try { m = JSON.parse(data); } catch { return; }
+    if (topic === TOPIC + "lobby") { found[m.code] = { ...m, at: Date.now() }; drawMatches(); }
+    else if (topic === TOPIC + code) onRoom(m);
+  });
+  setInterval(() => {
+    if (isHost && !started) publish("lobby", { code, host: myName, n: players.length });
+    if (code && !isHost && !started && !players.some(p => p.id === myId)) send({ t: "join", id: myId, name: myName });
+    if (!lobby.hidden) drawMatches();
+  }, 1500);
+}
+
+function drawMatches() {
+  const live = Object.values(found).filter(m => Date.now() - m.at < 5000);
+  const key = live.map(m => m.code + m.n).join();
+  if (matches.dataset.key === key) return;
+  matches.dataset.key = key;
+  matches.replaceChildren(...live.map(m => {
+    const b = document.createElement("button");
+    b.textContent = m.host + " | " + m.code + " | " + m.n + "/4";
+    b.onclick = () => enterRoom(String(m.code), false);
+    return b;
+  }));
+  if (!live.length) matches.textContent = "Searching...";
+}
+
+createBtn.onclick = () => enterRoom(String(1000 + Math.floor(Math.random() * 9000)), true);
+joinBtn.onclick = () => { if (/^\d{4}$/.test(codeBox.value)) enterRoom(codeBox.value, false); };
+
+// ---------- Match room ----------
+function enterRoom(c, host) {
+  if (!client) return;
+  code = c;
+  isHost = host;
+  players = host ? [{ id: myId, name: myName, hp: 100, taken: {} }] : [];
+  client.subscribe(TOPIC + code, { qos: 1 });
+  page(room);
+  drawRoom();
+  if (!host) send({ t: "join", id: myId, name: myName });
+}
+
+function drawRoom() {
+  const i = players.findIndex(p => p.id === myId);
+  roomCode.textContent = code;
+  yourColor.textContent = i >= 0 ? "Wear clothes that look different from the others"
+    : players.length >= 4 ? "Match is full" : "Looking for host...";
+  yourColor.style.color = i >= 0 ? COLORS[i][1] : "#fff";
+  playerList.replaceChildren(...players.map((p, k) => {
+    const d = document.createElement("div");
+    d.textContent = "● " + p.name;
+    d.style.color = COLORS[k][1];
+    return d;
+  }));
+  startBtn.hidden = !isHost;
+}
+
+startBtn.onclick = () => send({ t: "start", players });
+
+function onRoom(m) {
+  if (m.t === "join" && isHost && !started) {
+    if (players.length < 4 && !players.some(p => p.id === m.id))
+      players.push({ id: m.id, name: String(m.name).slice(0, 12), hp: 100, taken: {} });
+    send({ t: "room", players });
+  }
+  if (m.t === "room" && !started) { if (!isHost) players = m.players; drawRoom(); }
+  if (m.t === "start" && !started && m.players.some(p => p.id === myId)) { players = m.players; startGame(); }
+  if (!playing) return;
+  if (m.t === "hit" && m.to === myId && hp > 0 && !seen.has(m.from + m.n)) {
+    seen.add(m.from + m.n);
+    hurt(Math.min(25, Number(m.dmg) || 0), m.from);
+  }
+  if (m.t === "hp") update(m);
+}
+
+// Every phone gets the same numbers: each victim reports who damaged them
+function update(m) {
+  const p = players.find(p => p.id === m.id);
+  if (!p) return;
+  const gained = (m.taken[myId] || 0) - (p.taken[myId] || 0);
+  const died = p.hp > 0 && m.hp === 0;
+  p.hp = Math.min(p.hp, m.hp);
+  for (const id in m.taken) p.taken[id] = Math.max(p.taken[id] || 0, m.taken[id]);
+  if (gained > 0) popup((died ? "KILLED " : "HIT ") + p.name + " -" + gained);
+  else if (died && p.id !== myId) popup(p.name + " IS OUT");
+  show();
+  checkWinner();
+}
+
+const damageBy = id => players.reduce((sum, p) => sum + (p.taken[id] || 0), 0);
+const ranked = () => [...players].sort((a, b) => damageBy(b.id) - damageBy(a.id));
+
+function row(text, colour) {
+  const d = document.createElement("div");
+  d.textContent = text;
+  d.style.color = colour;
+  return d;
+}
+
+// ---------- Game ----------
+function startGame() {
+  started = playing = true;
+  hp = 100; ammo = 10; radius = 50; center = me; myTaken = {};
+  endAt = Date.now() + 10 * 60 * 1000;   // 10 minute match
+  page(game);
+  showClock();
+  show();
+  ticker = setInterval(tick, 1000);
+}
+
+function show() {
+  const i = players.findIndex(p => p.id === myId);
+  const alive = players.filter(p => p.hp > 0).length;
+  stats.innerHTML = gps + "<br>HP " + hp + " | AMMO " + ammo + "/10" +
+    "<br><span style='color:" + COLORS[i][1] + "'>●</span> ALIVE " + alive + (hp ? "" : " | YOU'RE OUT");
+
+  const best = ranked()[0], top = damageBy(best.id);
+  const rows = [row("🏆 YOUR DMG " + damageBy(myId) + " | TOP " + top + (top ? " " + best.name : ""), "#ffe14d")];
+  players.forEach((p, k) => {
+    if (p.id !== myId) rows.push(row("● " + p.name + " HP " + p.hp + " | you dealt " + (p.taken[myId] || 0), COLORS[k][1]));
+  });
+  board.replaceChildren(...rows);
+
+  // an eliminated player only watches; everyone else keeps fighting
+  const out = hp === 0;
+  for (const el of [fbtn, rbtn, sway, cross, scanBox, seenBox, outlines]) el.hidden = out;
+  if (out) stopFire();
+  outBox.hidden = !out;
+  outBox.textContent = "ELIMINATED! Watching " + alive + " left";
+}
+
+function showClock() {
+  const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+  clockBox.textContent = "⏱ " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  return left;
+}
+
+function tick() {
+  if (!playing) return;
+  if (!showClock()) return timeUp();
+  if (me && center) {
+    radius = Math.max(10, radius - 0.3);
+    const x = (me.longitude - center.longitude) * 111320 * Math.cos(center.latitude * Math.PI / 180);
+    const y = (me.latitude - center.latitude) * 111320;
+    const d = Math.hypot(x, y);
+    gps = (d <= radius ? "SAFE " : "RUN TO ZONE! ") + Math.round(d) + "/" + Math.round(radius) + " m";
+    if (d > radius && hp > 0) hurt(2);
+  }
+  show();
+}
+
+function hurt(dmg, from) {
+  const real = Math.min(dmg, hp);
+  hp -= real;
+  if (from) myTaken[from] = (myTaken[from] || 0) + real;
+  bleed();
+  scream();
+  navigator.vibrate?.(200);
+  send({ t: "hp", id: myId, hp, taken: myTaken });
+}
+
+// Red edges and splatters, painted once so getting hit does not stutter
+function bleed() {
+  if (!blood.style.background) paintBlood();
+  blood.animate([{ opacity: 1 }, { opacity: 1, offset: .35 }, { opacity: 0 }], 1200);
+}
+
+function paintBlood() {
+  let paint = "radial-gradient(ellipse at center, transparent 25%, #e00000ee 100%)";
+  for (let i = 0; i < 6; i++) {
+    // splashes stay near the sides so you can still see the middle
+    const x = (i % 2 ? 80 : 0) + Math.random() * 20, y = Math.random() * 100;
+    for (let j = 0; j < 5; j++) {
+      const r = j ? 3 + Math.random() * 6 : 16 + Math.random() * 14;
+      const dx = j ? Math.random() * 18 - 9 : 0, dy = j ? Math.random() * 10 - 5 : 0;
+      paint += `, radial-gradient(circle at ${x + dx}% ${y + dy}%, #a00000 ${r}px, transparent ${r + 1}px)`;
+    }
+  }
+  blood.style.background = paint;
+}
+
+// A made-up "AAAH" built from a buzzing tone and two mouth-shaped filters
+function scream() {
+  if (Date.now() - lastScream < 900) return;
+  lastScream = Date.now();
+  const t = audio.currentTime, voice = audio.createOscillator(), wobble = audio.createOscillator(),
+    depth = audio.createGain(), out = audio.createGain();
+  voice.type = "sawtooth";
+  voice.frequency.setValueAtTime(450, t);
+  voice.frequency.linearRampToValueAtTime(820, t + 0.15);
+  voice.frequency.exponentialRampToValueAtTime(300, t + 0.8);
+  wobble.frequency.value = 14;
+  depth.gain.value = 35;
+  wobble.connect(depth).connect(voice.frequency);
+  out.gain.setValueAtTime(0.01, t);
+  out.gain.exponentialRampToValueAtTime(0.9, t + 0.08);
+  out.gain.exponentialRampToValueAtTime(0.01, t + 0.8);
+  for (const f of [850, 1400]) {
+    const mouth = audio.createBiquadFilter();
+    mouth.type = "bandpass";
+    mouth.frequency.value = f;
+    mouth.Q.value = 5;
+    voice.connect(mouth).connect(out);
+  }
+  out.connect(audio.destination);
+  voice.start();
+  wobble.start();
+  voice.stop(t + 0.8);
+  wobble.stop(t + 0.8);
+}
+
+function checkWinner() {
+  const alive = players.filter(p => p.hp > 0);
+  if (players.length < 2 || alive.length > 1) return;
+  finish(alive[0]?.id === myId ? "VICTORY!" : (alive[0]?.name || "Nobody") + " WINS");
+}
+
+// After 10 minutes: the surviving player with the most damage (then most HP) wins
+function timeUp() {
+  const [a, b] = players.filter(p => p.hp > 0).sort((x, y) => damageBy(y.id) - damageBy(x.id) || y.hp - x.hp);
+  if (!a || (b && damageBy(a.id) === damageBy(b.id) && a.hp === b.hp)) finish("TIME UP - DRAW");
+  else finish(a.id === myId ? "VICTORY!" : a.name + " WINS");
+}
+
+function finish(title) {
+  playing = false;
+  stopFire();
+  clearInterval(ticker);
+  result.textContent = title;
+  standings.replaceChildren(...ranked().map((p, k) => row((k + 1) + ". " + p.name + " | " + damageBy(p.id) + " damage", "#fff")));
+  page(over);
+}
+
+function popup(text) {
+  pop.textContent = text;
+  pop.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-60px)" }], 700);
+}
+
+// ---------- Aiming: the camera finds real bodies ----------
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35";
+const MODELS = "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/";
+const AIM = [-0.2, -0.08, 0.05];   // how far inside (or outside) a body a shot still counts
+const view = Object.assign(document.createElement("canvas"), { width: 320, height: 320 });
+view.getContext("2d");
+var worker, detector, pen, chip = "", problem = "", waiting = false, cost = 0;
+var people = [], aimed = -1, lock = -1, lockAt = 0, scanned = {}, scanButtons = {};
+
+var outlines = document.createElement("div");
+outlines.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none";
+game.prepend(outlines);
+var scanBox = document.createElement("div");
+scanBox.style.cssText = "position:fixed;top:66px;right:6px;display:flex;flex-direction:column;gap:6px";
+var seenBox = document.createElement("div");
+seenBox.style.cssText = "position:fixed;top:calc(50% + 34px);left:50%;transform:translateX(-50%);padding:2px 8px;border:2px solid #fff;border-radius:6px;background:#000a;font:bold 13px sans-serif;white-space:nowrap;pointer-events:none";
+game.append(scanBox, seenBox);
+
+// --- these three run in the background (or on the page if the phone cannot) ---
+
+// what someone is wearing: the share of each colour on the middle of their body
+function clothes(pen, box) {
+  const x = Math.max(0, box.originX + box.width * 0.25), y = Math.max(0, box.originY + box.height * 0.2);
+  const w = Math.max(1, Math.min(320 - x, box.width * 0.5)), h = Math.max(1, Math.min(320 - y, box.height * 0.5));
+  const d = pen.getImageData(x, y, w, h).data, share = Array(11).fill(0);
+  let n = 0;
+  for (let i = 0; i < d.length; i += 8, n++) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], max = Math.max(r, g, b), diff = max - Math.min(r, g, b);
+    if (max < 60) share[8]++;                                    // black
+    else if (diff < max * 0.25) share[max < 170 ? 9 : 10]++;     // grey or white
+    else {
+      const hue = max === r ? ((g - b) / diff + 6) % 6 : max === g ? (b - r) / diff + 2 : (r - g) / diff + 4;
+      share[Math.floor(hue * 4 / 3 + 0.5) % 8]++;                // 8 colours
+    }
+  }
+  return share.map(v => v / n);
+}
+
+async function makeDetector(mp, models, canvas) {
+  const { FilesetResolver, ObjectDetector } = await import(mp + "/vision_bundle.mjs");
+  const files = await FilesetResolver.forVisionTasks(mp + "/wasm");
+  let error;
+  // fastest first: graphics chip, then the small model, then the normal one
+  for (const [model, delegate] of [["float16", "GPU"], ["int8", "CPU"], ["float16", "CPU"]]) {
+    try {
+      const made = await ObjectDetector.createFromOptions(files, {
+        baseOptions: { modelAssetPath: models + model + "/1/efficientdet_lite0.tflite", delegate },
+        runningMode: "IMAGE", scoreThreshold: 0.4, maxResults: 6, categoryAllowlist: ["person"]
+      });
+      made.detect(canvas);   // try it once
+      made.chip = delegate;
+      return made;
+    } catch (e) { error = e; }
+  }
+  throw error;
+}
+
+// every person in the picture, and the colours they wear
+function readPeople(detector, pen, frame) {
+  const found = detector.detect(frame).detections;
+  if (found.length) pen.drawImage(frame, 0, 0, 320, 320);
+  return found.map(({ boundingBox: b }) => ({ x: b.originX, y: b.originY, w: b.width, h: b.height, look: clothes(pen, b) }));
+}
+
+function workerBody() {
+  let detector, pen;
+  onmessage = async ({ data }) => {
+    try {
+      if (data.mp) {
+        pen = new OffscreenCanvas(320, 320).getContext("2d", { willReadFrequently: true });
+        detector = await makeDetector(data.mp, data.models, pen.canvas);
+        postMessage({ ready: detector.chip });
+      } else {
+        const started = performance.now(), people = readPeople(detector, pen, data.frame);
+        data.frame.close();
+        postMessage({ people, ms: performance.now() - started });
+      }
+    } catch (e) { postMessage({ failed: String(e) }); }
+  };
+}
+
+// --- the page side ---
+
+function ready(how) {
+  chip = how;
+  eyeState.textContent = "Body detector ready ✅";
+}
+
+function loadDetector() {
+  eyeState.textContent = "Loading body detector...";
+  try {
+    const code = [clothes, makeDetector, readPeople].join("\n") + "\n(" + workerBody + ")();";
+    worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+    worker.onmessage = ({ data }) => {
+      if (data.ready) ready(data.ready);
+      else if (data.failed) usePage();
+      else seeBodies(data.people, data.ms);
+    };
+    worker.onerror = usePage;
+    worker.postMessage({ mp: MP, models: MODELS });
+    setTimeout(() => chip || usePage(), 90000);   // give a slow connection time to download
+  } catch (e) { usePage(); }
+}
+
+// backup: run the detector on the page itself
+let backup = false;
+async function usePage() {
+  if (backup) return;
+  backup = true;
+  worker?.terminate();
+  worker = null;
+  chip = "";
+  waiting = false;
+  try {
+    pen = Object.assign(document.createElement("canvas"), { width: 320, height: 320 })
+      .getContext("2d", { willReadFrequently: true });
+    detector = await makeDetector(MP, MODELS, view);
+    ready(detector.chip);
+  } catch (e) {
+    problem = "DETECTOR FAILED - refresh page";
+    eyeState.textContent = "Body detector failed. Check internet, then refresh.";
+  }
+}
+
+// the body under the crosshair (the crosshair is at 160, 160)
+function underCrosshair() {
+  const extra = AIM[settings.aim];
+  const off = b => Math.hypot((160 - b.x) / b.w - 0.5, (160 - b.y) / b.h - 0.5);
+  return people.filter(b => Math.abs(160 - b.x - b.w / 2) <= b.w * (0.5 + extra) &&
+                            Math.abs(160 - b.y - b.h / 2) <= b.h * (0.5 + extra))
+    .sort((a, b) => off(a) - off(b))[0];
+}
+
+const alike = (a, b) => a.reduce((sum, v, i) => sum + Math.min(v, b[i]), 0);
+const match = (look, id) => Math.max(0, ...(scanned[id] || []).map(s => alike(look, s)));
+
+// which player is that body? (-1 = none)
+function whoIs(box) {
+  if (!box) return -1;
+  let best = -1, score = 0, rival = -1;
+  players.forEach((p, k) => {
+    if (p.id === myId) return;
+    rival = k;
+    const m = match(box.look, p.id);
+    if (m > score) { score = m; best = k; }
+  });
+  if (score >= 0.5) return players[best].hp > 0 ? best : -1;
+  // 1 vs 1: any body is your opponent, unless you scanned their clothes
+  return players.length === 2 && !scanned[players[rival].id] ? rival : -1;
+}
+
+function scan(p) {
+  const box = underCrosshair();
+  if (!box) return popup(chip ? "AIM AT THEIR BODY" : "STILL LOADING");
+  const twin = players.find(o => o.id !== myId && o.id !== p.id && match(box.look, o.id) > 0.7);
+  scanned[p.id] = [...(scanned[p.id] || []), box.look].slice(-3);   // keeps the last 3 scans
+  scanButtons[p.id].textContent = "✓ " + p.name + " x" + scanned[p.id].length;
+  popup(twin ? "LOOKS LIKE " + twin.name + "!" : "SAVED");
+}
+
+// draw a frame round each body (the video is zoomed to cover the screen)
+function drawOutlines(target) {
+  const zoom = Math.max(innerWidth / cam.videoWidth, innerHeight / cam.videoHeight);
+  const k = Math.min(cam.videoWidth, cam.videoHeight) / 320 * zoom;
+  outlines.replaceChildren(...people.map(b => {
+    const d = document.createElement("div");
+    d.style.cssText = `position:absolute;left:${innerWidth / 2 + (b.x - 160) * k}px;top:${innerHeight / 2 + (b.y - 160) * k}px;` +
+      `width:${b.w * k}px;height:${b.h * k}px;border:2px solid ${b === target && aimed >= 0 ? "#f00" : "#fff8"};border-radius:8px`;
+    return d;
+  }));
+}
+
+// a new list of bodies has arrived
+function seeBodies(list, ms) {
+  waiting = false;
+  cost = ms;
+  speedBox.textContent = "Detector: " + chip + (worker ? " background" : " page") + ", " + Math.round(ms) + " ms";
+  if (!playing || hp === 0) return;
+  people = list;
+  const box = underCrosshair();
+  aimed = whoIs(box);
+  if (aimed >= 0) { lock = aimed; lockAt = Date.now(); }
+  drawOutlines(box);
+  seenBox.textContent = aimed >= 0 ? "ON " + players[aimed].name : !box ? "no target" : "NOT MATCHED - SCAN";
+  cross.style.color = aimed < 0 ? "#fff" : "#f00";
+}
+
+// hand the next camera picture to the detector
+function lookAround() {
+  // on the page it waits longer on a slow phone, so the game stays smooth
+  setTimeout(lookAround, worker ? 80 : Math.max(150, cost * 3));
+  if (!playing || hp === 0) return;
+  players.forEach(p => {
+    if (p.id === myId || scanButtons[p.id]) return;
+    const b = scanButtons[p.id] = document.createElement("button");
+    b.textContent = "SCAN " + p.name;
+    b.style.cssText = "padding:10px;border-radius:8px;border:2px solid #fff;background:#000c;color:#fff;font-weight:bold";
+    b.onclick = () => scan(p);
+    scanBox.append(b);
+  });
+  if (!chip || cam.readyState < 2) {
+    seenBox.textContent = problem || (!chip ? "LOADING DETECTOR..." : "NO CAMERA");
+    return;
+  }
+  if (waiting) return;
+  const side = Math.min(cam.videoWidth, cam.videoHeight);
+  const x = (cam.videoWidth - side) / 2, y = (cam.videoHeight - side) / 2;
+  if (worker) {
+    waiting = true;
+    createImageBitmap(cam, x, y, side, side, { resizeWidth: 320, resizeHeight: 320 })
+      .then(frame => worker.postMessage({ frame }, [frame]))
+      .catch(usePage);
+  } else {
+    const started = performance.now();
+    view.getContext("2d").drawImage(cam, x, y, side, side, 0, 0, 320, 320);
+    seeBodies(readPeople(detector, pen, view), performance.now() - started);
+  }
+}
+setTimeout(lookAround);
+
+// ---------- Weapon and sounds ----------
+function noise(length, freq) {
+  const buf = audio.createBuffer(1, audio.sampleRate * length, audio.sampleRate);
+  const a = buf.getChannelData(0);
+  for (let i = 0; i < a.length; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / a.length) ** 3;
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter();
+  s.buffer = buf;
+  f.frequency.value = freq;
+  s.connect(f).connect(audio.destination);
+  s.start();
+}
+
+function tone(type, from, to, length) {
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + length);
+  g.gain.setValueAtTime(0.5, t);
+  g.gain.exponentialRampToValueAtTime(0.01, t + length);
+  o.connect(g).connect(audio.destination);
+  o.start();
+  o.stop(t + length);
+}
+
+function shoot(rapid) {
+  if (!playing || busy || hp === 0) return;
+  if (ammo === 0) return reloadGun();
+  ammo--;
+  if (rapid) noise(0.08, 6000);                           // short crack
+  else { noise(0.45, 1500); tone("sine", 150, 40, 0.3); } // deep boom
+  navigator.vibrate?.(60);
+  flash.animate([{ opacity: 1 }, { opacity: 0 }], 100);
+  gun.animate([{ transform: "none" }, { transform: "translateY(25px) scale(1.06)" }, { transform: "none" }], 120);
+  // the short lock helps against running players
+  const target = players[aimed >= 0 ? aimed : Date.now() - lockAt < 300 + cost ? lock : -1];
+  if (target && target.id !== myId && target.hp > 0)
+    send({ t: "hit", to: target.id, from: myId, n: ++shotNo, dmg: rapid ? 10 : 25 });
+  show();
+}
+
+function reloadGun() {
+  if (editing || busy || ammo === 10) return;
+  busy = true;
+  gun.animate([{ transform: "none" }, { transform: "rotate(-18deg)", offset: .2 },
+    { transform: "rotate(-18deg)", offset: .8 }, { transform: "none" }], 1500);
+  lhand.animate([{ transform: "none" }, { transform: "translate(-30px,150px)", offset: .4 },
+    { transform: "translate(-30px,150px)", offset: .55 }, { transform: "none" }], 1500);
+  setTimeout(() => { ammo = 10; busy = false; show(); }, 1500);
+}
+rbtn.onclick = reloadGun;
+
+// Tap = one shot, hold = rapid fire
+function stopFire() { clearTimeout(delay); clearInterval(timer); }
+fbtn.onpointerdown = () => {
+  if (editing) return;
+  stopFire();
+  shoot(false);
+  delay = setTimeout(() => timer = setInterval(shoot, 120, true), 250);
+};
+fbtn.onpointerup = fbtn.onpointercancel = fbtn.onpointerleave = stopFire;
+fbtn.oncontextmenu = e => e.preventDefault();
+
+// ---------- Settings ----------
+const DEFAULTS = { size: 90, sway: 1, aim: 1, fire: [85, 58], reload: [15, 58] };
+let settings = { ...DEFAULTS }, editing = false;
+try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem("gabrio")) }; } catch {}
+const limit = (v, min, max) => Math.max(min, Math.min(max, v || 0));
+
+function applySettings() {
+  for (const [btn, key] of [[fbtn, "fire"], [rbtn, "reload"]]) {
+    btn.style.width = btn.style.height = settings.size + "px";
+    btn.style.left = settings[key][0] + "%";
+    btn.style.top = settings[key][1] + "%";
+  }
+  sizeSet.value = settings.size;
+  swaySet.value = settings.sway;
+  aimSet.value = settings.aim;
+  try { localStorage.setItem("gabrio", JSON.stringify(settings)); } catch {}
+}
+sizeSet.oninput = () => { settings.size = +sizeSet.value; applySettings(); };
+swaySet.oninput = () => { settings.sway = +swaySet.value; applySettings(); };
+aimSet.onchange = () => { settings.aim = +aimSet.value; applySettings(); };
+gearBtn.onclick = () => panel.hidden = !panel.hidden;
+closeBtn.onclick = () => panel.hidden = true;
+resetBtn.onclick = () => { settings = { ...DEFAULTS }; applySettings(); };
+moveBtn.onclick = () => { stopFire(); editing = true; panel.hidden = true; doneBtn.hidden = false; };
+doneBtn.onclick = () => { editing = false; doneBtn.hidden = true; };
+// while moving, drag a button with your finger
+for (const [btn, key] of [[fbtn, "fire"], [rbtn, "reload"]]) {
+  btn.addEventListener("pointermove", e => {
+    if (!editing || !e.buttons) return;
+    settings[key] = [limit(e.clientX / innerWidth * 100, 10, 90), limit(e.clientY / innerHeight * 100, 15, 90)];
+    applySettings();
+  });
+}
+
+// ---------- Gyro: the hands follow the way you move the phone ----------
+let goal = [0, 0, 0];
+const now = [0, 0, 0];
+function watchGyro() {
+  addEventListener("devicemotion", e => {
+    const turn = e.rotationRate, pull = e.accelerationIncludingGravity;
+    // beta = turning left or right, alpha = tipping up or down
+    if (turn) goal = [limit(turn.beta * 0.25, -28, 28), limit(turn.alpha * 0.2, -20, 20), limit((pull?.x || 0) * 1.2, -10, 10)];
+  });
+  window.DeviceMotionEvent?.requestPermission?.().catch(() => {});   // some phones ask first
+}
+let drawn = "";
+function moveHands() {
+  for (let i = 0; i < 3; i++) now[i] += (goal[i] * settings.sway - now[i]) * 0.15;
+  const move = `translate(-50%,0) translate(${now[0].toFixed(1)}px,${now[1].toFixed(1)}px) rotate(${now[2].toFixed(1)}deg)`;
+  if (move !== drawn) sway.style.transform = drawn = move;   // only when it really moved
+  requestAnimationFrame(moveHands);
+}
+
+// ---------- Hands and pistol artwork ----------
+const DEFS = `<defs>
+<linearGradient id="m" x1="0" x2="1"><stop offset="0" stop-color="#0a0b0d"/><stop offset=".2" stop-color="#3b4149"/><stop offset=".3" stop-color="#aeb6c0"/><stop offset=".42" stop-color="#454b54"/><stop offset=".78" stop-color="#23272d"/><stop offset="1" stop-color="#0b0c0f"/></linearGradient>
+<linearGradient id="l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a3e45"/><stop offset=".5" stop-color="#1d1f23"/><stop offset="1" stop-color="#090a0b"/></linearGradient>
+<linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a644b"/><stop offset="1" stop-color="#151911"/></linearGradient>
+<filter id="d" filterUnits="userSpaceOnUse" x="-20" y="-20" width="340" height="370">
+<feGaussianBlur in="SourceAlpha" stdDeviation="4" result="soft"/>
+<feSpecularLighting in="soft" surfaceScale="5" specularConstant=".6" specularExponent="14" lighting-color="#b9c4d4" result="shine"><feDistantLight azimuth="235" elevation="35"/></feSpecularLighting>
+<feComposite in="shine" in2="SourceAlpha" operator="in" result="shine"/>
+<feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3"/>
+<feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .4 0"/>
+<feComposite in2="SourceAlpha" operator="in" result="grain"/>
+<feMerge result="skin"><feMergeNode in="SourceGraphic"/><feMergeNode in="grain"/></feMerge>
+<feComposite in="skin" in2="shine" operator="arithmetic" k2="1" k3="1"/>
+</filter><filter id="s" filterUnits="userSpaceOnUse" x="-20" y="-20" width="340" height="370"><feGaussianBlur stdDeviation="4"/></filter></defs>`;
+const shape = (d, fill) => `<path d="${d}" fill="${fill}" stroke="#000" stroke-width="1.5" filter="url(#d)"/>`;
+const line = (d, colour, w, dash = "") => `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/>`;
+const stitch = d => line(d, "#8f959d99", .8, "2.5 2.5");
+
+// a finger: tapered segments, a knuckle pad and a crease at every joint
+function finger(points, widths) {
+  let edge = "", skin = "", detail = "";
+  widths.forEach((w, i) => {
+    const [x1, y1] = points[i], [x2, y2] = points[i + 1], d = `M${x1} ${y1} L${x2} ${y2}`;
+    edge += line(d, "#000", w + 2.5);
+    skin += line(d, "#24272d", w);
+    if (!i) detail += `<g filter="url(#d)">${line(`M${x1 + (x2 - x1) * .3} ${y1 + (y2 - y1) * .3} L${x1 + (x2 - x1) * .7} ${y1 + (y2 - y1) * .7}`, "#3b4049", w * .5)}</g>`;
+    else {
+      const [x0, y0] = points[i - 1], dx = x2 - x0, dy = y2 - y0, k = w * .36 / Math.hypot(dx, dy);
+      detail += line(`M${x1 - dy * k} ${y1 + dx * k} Q${x1 + dx * k / 2} ${y1 + dy * k / 2} ${x1 + dy * k} ${y1 - dx * k}`, "#000c", 1.3);
+    }
+  });
+  return `<g filter="url(#d)">${edge}${skin}</g>${detail}`;
+}
+// soft shadow that a finger casts on what is under it
+const shadow = d => `<path d="${d}" fill="none" stroke="#000" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity=".55" filter="url(#s)"/>`;
+
+const GUN = [
+  // right arm
+  shape("M178 330 L205 244 C232 216 272 222 314 254 L314 330 Z", "url(#c)"),
+  line("M236 242 Q264 254 286 286 M222 266 Q242 274 252 298", "#0009", 4), line("M240 238 Q272 250 298 278", "#8d977a44", 2),
+  // pistol
+  shape("M141 50 L133 62 L139 200 L154 167 Z", "#121418"),
+  `<path d="M141 50 Q151 42 162 48 L198 160 L153 166 Z" fill="url(#m)" stroke="#000" stroke-width="1.5"/>`,
+  line("M157 50 L189 158", "#0008", 2), line("M144 53 L156 163", "#e4ebf355", 1),
+  line("M138 140 L150 132 M138 148 L151 140 M139 156 L152 148 M139 164 L153 156", "#000", 3),
+  line("M138 143 L150 135 M138 151 L151 143 M139 159 L152 151 M139 167 L153 159", "#8b939e66", 1),
+  `<path d="M159 82 L169 80 L180 115 L169 117 Z" fill="#040405"/><path d="M162 88 L167 87 L174 109 L170 110 Z" fill="#8a6a2c"/>`,
+  shape("M147 46 L148 34 L154 34 L157 45 Z", "#15171a"), `<circle cx="151" cy="38" r="1.7" fill="#ff5436"/>`,
+  shape("M153 166 L198 160 Q204 178 199 195 L155 201 Z", "#262a31"),
+  shape("M154 167 L155 153 L167 152 L169 165 Z M182 163 L181 150 L193 149 L196 161 Z", "#131518"),
+  `<circle cx="161" cy="157" r="1.8" fill="#bfffd0"/><circle cx="188" cy="154" r="1.8" fill="#bfffd0"/>`,
+  shape("M170 174 Q176 170 182 174 L182 196 L170 197 Z", "#3a3f47"),
+  line("M171 179 L181 178 M171 184 L181 183 M171 189 L181 188", "#000", 1.5),
+  // right hand
+  shadow("M162 205 Q188 190 214 200"),
+  shape("M158 210 C168 194 194 190 216 196 C236 206 250 224 247 246 C240 262 228 276 226 330 L182 330 C162 266 148 232 158 210 Z", "url(#l)"),
+  shape("M196 200 C208 195 222 201 224 211 C216 219 202 213 196 200 Z", "#353941"),
+  shape("M222 213 C233 213 242 222 242 232 C233 235 224 226 222 213 Z", "#353941"),
+  stitch("M174 204 C194 216 208 232 212 256"), stitch("M194 200 C214 212 230 228 236 244"),
+  line("M176 250 Q196 240 214 248 M182 270 Q200 262 218 266", "#0009", 3),
+  shape("M180 262 C196 248 226 250 240 262 L230 282 C216 270 196 272 184 284 Z", "#191b1f"),
+  stitch("M186 262 C200 254 222 255 234 263"),
+  `<text x="210" y="270" font-family="sans-serif" font-size="9" font-weight="bold" fill="#ff7a00" text-anchor="middle">GS</text>`,
+  // trigger finger along the right side, thumb along the left side
+  shadow("M222 228 L212 196 L198 168"),
+  finger([[228, 228], [219, 196], [207, 173], [196, 155]], [19, 16, 13]),
+  shadow("M178 224 L148 208 L136 180"),
+  finger([[180, 224], [154, 208], [141, 185], [139, 162]], [24, 18, 14])
+].join("");
+
+const LEFT = [
+  shape("M-14 330 L-14 262 C24 220 66 206 106 222 L138 330 Z", "url(#c)"),
+  line("M8 282 Q36 244 72 232 M30 298 Q54 266 92 258", "#0009", 4), line("M0 270 Q30 232 70 222", "#8d977a44", 2),
+  shape("M58 236 C78 215 108 214 126 230 L112 256 C97 242 80 244 69 258 Z", "#191b1f"),
+  stitch("M66 235 C82 223 102 222 118 233"),
+  shape("M82 236 C90 212 110 198 132 198 C150 204 164 220 168 240 C176 260 176 282 168 330 L100 330 C92 264 78 252 82 236 Z", "url(#l)"),
+  shape("M90 228 C98 214 110 207 122 207 C123 219 110 229 90 228 Z", "#353941"),
+  stitch("M96 234 C108 217 122 205 136 203"), stitch("M98 250 C114 236 134 236 150 246"),
+  line("M106 266 Q128 254 150 262 M112 284 Q132 274 154 282", "#0009", 3),
+  // left thumb, under the right thumb
+  shadow("M134 244 L123 222 L123 200"),
+  finger([[132, 248], [118, 224], [117, 201], [124, 181]], [23, 18, 14]),
+  // fingertips wrapping round from the front
+  finger([[246, 218], [236, 232], [219, 239]], [15, 13]),
+  finger([[249, 237], [238, 251], [221, 258]], [15, 13]),
+  finger([[244, 258], [234, 268], [220, 273]], [13, 11])
+].join("");
+
+const picture = layer => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 306" width="750" height="765">${DEFS}${layer}</svg>`);
+// draw each picture once, so the phone never has to work it out again
+function stamp(canvas, src, then) {
+  const img = new Image();
+  img.onload = () => {
+    const c = canvas.getContext("2d"), fit = Math.min(750 / img.width, 765 / img.height);
+    c.clearRect(0, 0, 750, 765);
+    c.drawImage(img, (750 - img.width * fit) / 2, 765 - img.height * fit, img.width * fit, img.height * fit);
+    then?.();
+  };
+  img.src = src;
+}
+stamp(lhand, picture(LEFT));
+// Optional: upload a see-through picture named hands.png and it replaces the drawing
+stamp(gunArt, picture(GUN), () => stamp(gunArt, "hands.png", () => lhand.hidden = true));
+
+applySettings();
+moveHands();
+</script>
